@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SAWBLADES (SHEETS EDITION) - MULTIPLAYER</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        
+        body {
+            margin: 0; background-color: #111; overflow: hidden;
+            font-family: 'Press Start 2P', cursive; color: #f8fafc;
+            user-select: none; -webkit-user-select: none; cursor: default;
+        }
+
+        canvas { display: block; image-rendering: pixelated; }
+
+        /* CRT EFFECT */
+        .scanlines {
+            position: fixed; inset: 0; pointer-events: none; z-index: 50; opacity: 0.6;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), 
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 4px, 6px 100%;
+        }
+
+        .overlay {
+            position: absolute; inset: 0; display: flex; flex-direction: column; 
+            align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.85);
+            z-index: 20; transition: opacity 0.2s;
+        }
+
+        /* MENU STYLES */
+        .title-container { margin-top: 80px; margin-bottom: 1rem; text-align: center; animation: float 3s ease-in-out infinite; }
+        .main-title {
+            font-size: 3.5rem; background: linear-gradient(180deg, #ef4444, #991b1b);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            text-shadow: 4px 4px 0px rgba(153, 27, 27, 0.5); margin-bottom: 0.5rem; letter-spacing: -2px;
+        }
+        .subtitle { font-size: 0.8rem; color: #fbbf24; letter-spacing: 2px; text-shadow: 2px 2px 0 #000; animation: blink 1s step-end infinite; }
+
+        .menu-options { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: center; width: 600px; max-width: 90%; margin-bottom: 20px; }
+        .menu-options button { width: 100%; }
+        .full-width-btn { grid-column: span 2; }
+        .menu-row { display: flex; gap: 10px; justify-content: center; margin-top: 10px; }
+
+        /* BUTTONS */
+        .arcade-btn {
+            background: #202028; border: 4px solid #4ade80; color: #4ade80; padding: 12px 10px;
+            font-family: 'Press Start 2P', cursive; font-size: 0.8rem; cursor: pointer;
+            text-transform: uppercase; box-shadow: 0 0 15px rgba(74, 222, 128, 0.2), inset 0 0 10px rgba(0,0,0,0.5);
+            transition: all 0.1s; position: relative; text-align: center;
+        }
+        .arcade-btn:hover { background: #4ade80; color: #000; box-shadow: 0 0 25px rgba(74, 222, 128, 0.6); transform: scale(1.05); z-index: 10; }
+        .arcade-btn:active { transform: scale(0.95); }
+        .arcade-btn.yellow { border-color: #fbbf24; color: #fbbf24; } .arcade-btn.yellow:hover { background: #fbbf24; color: #000; }
+        .arcade-btn.blue { border-color: #3b82f6; color: #3b82f6; } .arcade-btn.blue:hover { background: #3b82f6; color: #000; }
+        .arcade-btn.red { border-color: #ef4444; color: #ef4444; } .arcade-btn.red:hover { background: #ef4444; color: #000; }
+        .arcade-btn.purple { border-color: #a855f7; color: #a855f7; } .arcade-btn.purple:hover { background: #a855f7; color: #000; }
+        .arcade-btn.gray { border-color: #64748b; color: #64748b; cursor: not-allowed; } .arcade-btn.gray:hover { background: #202028; color: #64748b; transform: none; box-shadow: none; }
+        .arcade-btn.small { padding: 8px; font-size: 0.7rem; min-width: auto; }
+
+        /* PROFILE BAR */
+        .profile-bar {
+            position: absolute; top: 20px; display: flex; align-items: center; gap: 15px;
+            background: rgba(0,0,0,0.9); padding: 10px 20px; border: 2px solid #555; z-index: 30; pointer-events: auto;
+        }
+        .profile-pfp { width: 40px; height: 40px; border: 2px solid #fff; background: #202028; image-rendering: pixelated; }
+        
+        #player-name-input {
+            background: transparent; border: none; border-bottom: 2px solid #555;
+            color: #fff; font-family: 'Press Start 2P', cursive; font-size: 0.8rem;
+            width: 150px; text-transform: uppercase; outline: none;
+        }
+        #player-name-input:focus { border-color: #fbbf24; }
+
+        /* MODALS */
+        .modal-container { background: #111; border: 4px solid #fff; padding: 20px; width: 90%; max-width: 600px; max-height: 80vh; overflow-y: auto; text-align: center; position: relative; }
+        .leaderboard-row { display: flex; justify-content: space-between; padding: 10px; border-bottom: 1px solid #333; font-size: 0.8rem; }
+        .leaderboard-row:nth-child(even) { background: #1a1a1a; }
+        .leaderboard-row.gold { color: #fbbf24; border-bottom: 1px solid #fbbf24; }
+
+        .skin-menu-container { background: #111; border: 4px solid #fff; padding: 20px; max-width: 600px; width: 90%; text-align: center; }
+        .skin-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 20px 0; max-height: 300px; overflow-y: auto; padding: 10px; background: #000; border: 2px inset #333; }
+        .skin-item { aspect-ratio: 1; border: 2px solid #333; cursor: pointer; position: relative; background: #111; transition: transform 0.1s; }
+        .skin-item:hover { transform: scale(1.1); z-index: 5; }
+        .skin-item.selected { box-shadow: 0 0 0 2px white; z-index: 4; }
+        .skin-item.locked { opacity: 0.3; cursor: not-allowed; }
+
+        /* RARITY COLORS & TOOLTIPS */
+        .rarity-common { border-color: #9ca3af; } .rarity-uncommon { border-color: #22c55e; }
+        .rarity-rare { border-color: #3b82f6; } .rarity-epic { border-color: #a855f7; }
+        .rarity-mythic { border-color: #ef4444; } 
+        .rarity-legendary { border-color: #fbbf24; animation: pulse-border 1s infinite; }
+        .rarity-amazing { border-color: #0ea5e9; box-shadow: inset 0 0 10px rgba(14, 165, 233, 0.5); animation: pulse-border-amazing 1s infinite; }
+        @keyframes pulse-border { 50% { border-color: #fff; } }
+        @keyframes pulse-border-amazing { 50% { border-color: #67e8f9; } }
+        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+
+        #custom-tooltip {
+            position: absolute; background: rgba(0,0,0,0.95); border: 2px solid #fff; 
+            padding: 8px 12px; z-index: 100; pointer-events: none; text-align: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.5); transform: translate(15px, 15px);
+        }
+
+        .gumball-ui-container { position: absolute; bottom: 40px; left: 0; right: 0; text-align: center; pointer-events: auto; display: flex; justify-content: center; gap: 20px; }
+        .rank-display { font-size: 1.2rem; margin-bottom: 5px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+        .hidden { display: none !important; }
+        ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-track { background: #111; } ::-webkit-scrollbar-thumb { background: #333; }
+        
+        #ui-layer { position: absolute; top: 20px; left: 20px; right: 20px; pointer-events: none; display: flex; justify-content: space-between; z-index: 10; font-size: 14px; text-shadow: 2px 2px 0 #000; }
+        #time-container { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); width: 300px; height: 24px; background: #000; border: 3px solid #fff; z-index: 10; }
+        #time-fill { height: 100%; background: #fbbf24; width: 100%; transition: width 0.1s linear; }
+        
+        #connection-status { position: absolute; bottom: 10px; right: 10px; font-size: 0.6rem; color: #666; z-index: 60; }
+        .status-ok { color: #22c55e !important; }
+
+        /* MP Specific UI */
+        #mp-wager-container { background: #222; padding: 15px; border: 2px solid #a855f7; margin-bottom: 15px; border-radius: 4px; }
+        #mp-shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+        .mp-item { background: #111; padding: 10px; border: 1px solid #a855f7; text-align: left; }
+    </style>
+</head>
+<body>
+
+    <div class="scanlines"></div>
+    <div id="connection-status">CONNECTING...</div>
+
+    <div id="custom-tooltip" class="hidden">
+        <div id="tooltip-name" class="text-sm text-white mb-1">NAME</div>
+        <div id="tooltip-rarity" class="text-xs uppercase font-bold tracking-widest">RARITY</div>
+    </div>
+
+    <div id="ui-layer" class="hidden">
+        <div style="color: #fbbf24;">
+            🟡 <span id="hud-coins">0</span> 
+            <span id="mp-wager-display" class="hidden text-purple-400 text-xs ml-4">WAGER: <span id="hud-wager">0</span></span>
+        </div>
+        <div style="color: #4ade80;">BEST: <span id="best-val">0</span></div>
+    </div>
+    <div id="time-container" class="hidden"><div id="time-fill"></div></div>
+
+    <div id="menu" class="overlay">
+        <div class="profile-bar">
+            <canvas id="menu-pfp-canvas" class="profile-pfp" width="32" height="32"></canvas>
+            <div style="text-align: left;">
+                <input type="text" id="player-name-input" value="PLAYER" maxlength="12" onchange="window.updateName(this.value)">
+                <div id="menu-rank-text" class="text-sm text-white font-bold">NOOB</div>
+            </div>
+            <div style="margin-left: 20px; text-align: right;">
+                <div class="text-xs text-gray-400">COINS</div>
+                <div id="menu-coins" class="text-yellow-400">0</div>
+            </div>
+        </div>
+
+        <div class="title-container">
+            <h1 class="main-title">SAWBLADES</h1>
+            <p class="subtitle">- SURVIVE THE STORM -</p>
+        </div>
+
+        <div class="menu-options">
+            <button class="arcade-btn full-width-btn" onclick="window.startGame()">START SINGLEPLAYER</button>
+            <button class="arcade-btn purple full-width-btn" onclick="window.openMpMenu()">MULTIPLAYER ARENA</button>
+            <button class="arcade-btn blue" onclick="window.showSkins()">SKINS</button>
+            <button class="arcade-btn purple" onclick="window.showBackgrounds()">BGs</button>
+            <button id="menu-gumball-btn" class="arcade-btn red" onclick="window.startGumball()">GUMBALL</button>
+            <button id="menu-wheel-btn" class="arcade-btn yellow" onclick="window.startWheel()">SPIN WHEEL</button>
+        </div>
+
+        <div class="menu-row">
+            <button class="arcade-btn small" onclick="window.showLeaderboard()">🏆 LEADERBOARD</button>
+            <button class="arcade-btn small" onclick="window.showChangelog()">📰 NEWS</button>
+            <button class="arcade-btn small" onclick="window.showSettings()">⚙️</button>
+        </div>
+    </div>
+
+    <div id="mp-menu" class="overlay hidden">
+        <div class="modal-container" style="border-color: #a855f7;">
+            <h2 class="text-2xl text-purple-400 mb-4">MULTIPLAYER ARENA</h2>
+            
+            <div id="mp-wager-container">
+                <p class="text-white text-sm mb-2">Wager coins to enter. Drop them on death!</p>
+                <p class="text-gray-400 text-xs mb-4">Kill players to multiply their wager into yours! Extract via portals.</p>
+                <label class="text-yellow-400 text-lg">Wager (Min 2): </label>
+                <input type="number" id="wager-amount" min="2" value="2" class="bg-black text-white p-2 border border-white w-24 text-center text-lg">
+            </div>
+
+            <button class="arcade-btn full-width-btn mb-4" onclick="window.joinMultiplayer()">JOIN SERVER</button>
+            <button class="arcade-btn yellow full-width-btn mb-4" onclick="window.openMpShop()">MULTIPLAYER SHOP</button>
+            
+            <button class="arcade-btn" onclick="window.showMainMenu()">BACK TO MAIN</button>
+        </div>
+    </div>
+
+    <div id="mp-shop" class="overlay hidden">
+        <div class="modal-container" style="border-color: #eab308; max-width: 700px;">
+            <h2 class="text-2xl text-yellow-400 mb-2">ARENA BLACK MARKET</h2>
+            <p class="text-xs text-gray-400 mb-4">Abilities & Upgrades for Multiplayer Only</p>
+            
+            <div id="mp-shop-grid">
+                <div class="mp-item">
+                    <h4 class="text-green-400 text-sm mb-1">Turbo Dash</h4>
+                    <p class="text-xs text-gray-400 mb-2">Lower dash cooldown.</p>
+                    <button class="arcade-btn small w-full" onclick="window.buyMpUpgrade('turboDash', 50)">BUY (50🟡)</button>
+                </div>
+                <div class="mp-item">
+                    <h4 class="text-green-400 text-sm mb-1">Heavy Slam</h4>
+                    <p class="text-xs text-gray-400 mb-2">Larger kill hit-box.</p>
+                    <button class="arcade-btn small w-full" onclick="window.buyMpUpgrade('heavySlam', 100)">BUY (100🟡)</button>
+                </div>
+                <div class="mp-item">
+                    <h4 class="text-red-400 text-sm mb-1">Lightning Finisher</h4>
+                    <p class="text-xs text-gray-400 mb-2">Strike foes on kill.</p>
+                    <button class="arcade-btn small w-full" onclick="window.buyMpUpgrade('lightningFinisher', 250)">BUY (250🟡)</button>
+                </div>
+                <div class="mp-item">
+                    <h4 class="text-red-400 text-sm mb-1">Void Finisher</h4>
+                    <p class="text-xs text-gray-400 mb-2">Suck enemies in.</p>
+                    <button class="arcade-btn small w-full" onclick="window.buyMpUpgrade('voidFinisher', 500)">BUY (500🟡)</button>
+                </div>
+            </div>
+
+            <button class="arcade-btn mt-6" onclick="window.openMpMenu()">BACK</button>
+        </div>
+    </div>
+
+    <div id="skin-menu" class="overlay hidden">
+        <div class="skin-menu-container">
+            <h2 class="text-2xl text-white mb-4">SKINS</h2>
+            <div style="display: flex; justify-content: center; gap: 20px; align-items: center; margin-bottom: 10px;">
+                <div style="width: 64px; height: 64px; background: #202028; border: 4px solid #555; display: flex; align-items: center; justify-content: center;">
+                    <canvas id="previewCanvas" width="32" height="32" style="width: 64px; height: 64px; image-rendering: pixelated;"></canvas>
+                </div>
+                <div style="text-align: left;">
+                    <p id="selected-skin-name" class="text-sm text-yellow-400 mb-1">SELECT A SKIN</p>
+                    <p id="skin-count" class="text-xs text-gray-500">LOADING...</p>
+                </div>
+            </div>
+            <div id="skin-grid" class="skin-grid"></div>
+            <button class="arcade-btn" onclick="window.showMainMenu()">BACK</button>
+        </div>
+    </div>
+
+    <div id="bg-menu" class="overlay hidden">
+        <div class="skin-menu-container" style="border-color: #a855f7;">
+            <h2 class="text-2xl text-white mb-4">BACKGROUNDS</h2>
+            <div style="text-align: center; margin-bottom: 20px;">
+                <p id="selected-bg-name" class="text-sm text-yellow-400 mb-1">SELECT A BACKGROUND</p>
+                <p id="bg-count" class="text-xs text-gray-500">LOADING...</p>
+            </div>
+            <div id="bg-grid" class="skin-grid"></div>
+            <button class="arcade-btn" onclick="window.showMainMenu()">BACK</button>
+        </div>
+    </div>
+
+    <div id="leaderboard-modal" class="overlay hidden">
+        <div class="modal-container">
+            <h2 class="text-2xl text-yellow-400 mb-6">GLOBAL LEADERBOARD</h2>
+            <div id="leaderboard-list" style="margin-bottom: 20px;">Loading...</div>
+            <button class="arcade-btn" onclick="window.showMainMenu()">CLOSE</button>
+        </div>
+    </div>
+
+    <div id="changelog-modal" class="overlay hidden">
+        <div class="modal-container">
+            <h2 class="text-2xl text-green-400 mb-6">PATCH NOTES</h2>
+            <div style="text-align: left; font-family: monospace; color: #ccc; font-size: 0.8rem; line-height: 1.5;">
+                <p class="text-white mb-2">> MAJOR UPDATE: MULTIPLAYER!</p>
+                <ul class="list-disc pl-5 mb-4">
+                    <li>MULTIPLAYER WAGER ARENA ADDED!</li>
+                    <li>Steal other players' wagers with a multiplier!</li>
+                    <li>New Multiplayer Shop with exclusive abilities!</li>
+                    <li>Find Extraction Portals to secure your loot!</li>
+                    <li>Singleplayer coin rate slightly nerfed to balance the economy!</li>
+                </ul>
+            </div>
+            <button class="arcade-btn mt-4" onclick="window.showMainMenu()">CLOSE</button>
+        </div>
+    </div>
+
+    <div id="settings-modal" class="overlay hidden">
+        <div class="modal-container" style="max-width: 400px;">
+            <h2 class="text-xl text-gray-300 mb-6">SETTINGS</h2>
+            <button class="arcade-btn red mb-4" onclick="window.wipeSave()">WIPE LOCAL DATA</button>
+            <br>
+            <button class="arcade-btn" onclick="window.showMainMenu()">BACK</button>
+        </div>
+    </div>
+
+    <div id="gumball-ui" class="overlay hidden" style="background: transparent; pointer-events: none;">
+        <div class="gumball-ui-container">
+             <button id="gumball-btn" class="arcade-btn red" onclick="window.turnKnob()">TURN</button>
+             <button id="gumball-back-btn" class="arcade-btn" onclick="window.showMainMenu()">EXIT</button>
+        </div>
+    </div>
+    <div id="wheel-ui" class="overlay hidden" style="background: transparent; pointer-events: none;">
+        <div class="gumball-ui-container">
+             <button id="wheel-spin-btn" class="arcade-btn yellow" onclick="window.spinWheel()">SPIN!</button>
+             <button id="wheel-back-btn" class="arcade-btn" onclick="window.showMainMenu()">EXIT</button>
+        </div>
+    </div>
+    
+    <div id="prize-reveal" class="overlay hidden">
+        <div class="skin-menu-container" style="max-width: 400px; z-index: 100;">
+            <h2 class="text-yellow-400 mb-6 text-xl">UNLOCKED!</h2>
+            <div style="width: 96px; height: 96px; margin: 0 auto 20px; background: #202028; border: 4px solid #fff; display: flex; align-items: center; justify-content: center;">
+                <canvas id="prizeCanvas" width="32" height="32" style="width: 96px; height: 96px; image-rendering: pixelated;"></canvas>
+            </div>
+            <p id="prize-name" class="text-white mb-2 text-lg">NAME</p>
+            <p id="prize-rarity" class="text-xs mb-8 uppercase tracking-widest font-bold">COMMON</p>
+            <button class="arcade-btn" onclick="window.closePrize()">AWESOME</button>
+        </div>
+    </div>
+
+    <div id="game-over" class="overlay hidden">
+        <div class="skin-menu-container" style="border-color: #ef4444; max-width: 450px;">
+            <h2 id="death-title" class="text-3xl mb-6 text-red-500">GAME OVER</h2>
+            <div style="background: #202020; padding: 20px; margin-bottom: 20px; border: 2px solid #333;">
+                <p id="sp-score-display" class="text-white text-xl mb-4">SCORE: <span id="final-score" class="text-yellow-400">0</span></p>
+                <div id="game-over-rank" class="rank-display" style="margin: 20px 0;"></div>
+                <div id="rank-label" style="font-size: 0.7rem; color: #888; margin-bottom: 15px;">RANK ACHIEVED</div>
+                <p id="coin-reward-text" class="text-green-400 mb-2 text-sm">+<span id="earned-coins">0</span> COINS</p>
+            </div>
+            <div style="display: flex; gap: 10px; justify-content: center;">
+                <button id="retry-btn" class="arcade-btn" onclick="window.startGame()" style="min-width: auto;">RETRY</button>
+                <button class="arcade-btn blue" onclick="window.showMainMenu()">MENU</button>
+            </div>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+<script>
+        // --- GOOGLE SHEETS CONFIGURATION ---
+        const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyt8yJ9HMkQsl7CcDouYNDK6dsmcbR-eidhggJXBkz2JeNkXhHzvOsgQjvxhUDb41IP/exec"; 
+
+        // --- GLOBALS & CONFIG ---
+        const canvas = document.getElementById('gameCanvas'); const ctx = canvas.getContext('2d');
+        const previewCanvas = document.getElementById('previewCanvas'); const previewCtx = previewCanvas.getContext('2d');
+        const prizeCanvas = document.getElementById('prizeCanvas'); const prizeCtx = prizeCanvas.getContext('2d');
+        const menuPfpCanvas = document.getElementById('menu-pfp-canvas'); const menuPfpCtx = menuPfpCanvas.getContext('2d');
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination); const now = audioCtx.currentTime;
+            if (type === 'jump') { osc.type = 'square'; osc.frequency.setValueAtTime(150, now); osc.frequency.exponentialRampToValueAtTime(300, now+0.1); gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.01, now+0.1); osc.start(now); osc.stop(now+0.1); }
+            else if (type === 'coin') { osc.type = 'sine'; osc.frequency.setValueAtTime(1000, now); osc.frequency.exponentialRampToValueAtTime(2000, now+0.1); gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.01, now+0.1); osc.start(now); osc.stop(now+0.1); }
+            else if (type === 'gameover') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(200, now); osc.frequency.exponentialRampToValueAtTime(50, now+1.0); gain.gain.setValueAtTime(0.3, now); gain.gain.linearRampToValueAtTime(0, now+1.0); osc.start(now); osc.stop(now+1.0); }
+            else if (type === 'click') { osc.type = 'triangle'; osc.frequency.setValueAtTime(400, now); gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.01, now+0.05); osc.start(now); osc.stop(now+0.05); }
+            else if (type === 'tick') { osc.type = 'square'; osc.frequency.setValueAtTime(800, now); gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.01, now+0.02); osc.start(now); osc.stop(now+0.02); }
+        }
+
+        const GAME_STATE = { MENU: 0, PLAYING: 1, GAMEOVER: 2, GUMBALL: 3, WHEEL: 4, DEATH: 5, MULTIPLAYER: 6 };
+        let currentState = GAME_STATE.MENU;
+        
+        let width, height, groundY;
+        let score = 0, gameTime = 100, spawnTimer = 0, spawnRate = 45; 
+        let jumpCount = 0, globalTick = 0, earnedCoins = 0;
+        let deathTimer = 0;
+
+        let isDashing = false;
+        let dashTimer = 0;
+        let dashCooldown = 0;
+
+        const player = { x: 0, y: 0, w: 32, h: 32, vx: 0, vy: 0, speed: 7.0, jump: -15, gravity: 0.6, grounded: false, angle: 0, trail: [] };
+        let blades = []; let particles = []; let items = []; let floatingTexts = []; const stars = [];
+        let gumball = { state: 'idle', timer: 0, knobAngle: 0 };
+        let wheel = { angle: 0, velocity: 0, state: 'idle' };
+        const keys = {};
+
+        // --- MULTIPLAYER GLOBALS ---
+        let socket = null;
+        let mpPlayers = {};
+        let mpMapCoins = [];
+        let mpPortals = [];
+        let currentWager = 0;
+        let matchCoins = 0;
+
+        // EXPANDED MUSIC
+        let nextNoteTime = 0; let noteIndex = 0; 
+        const melody = [440, 0, 523.25, 0, 659.25, 0, 523.25, 0, 440, 0, 329.63, 0, 261.63, 0, 329.63, 0, 
+                        349.23, 0, 440, 0, 523.25, 0, 440, 0, 349.23, 0, 261.63, 0, 196.00, 0, 261.63, 0];
+        
+        window.scheduleAudio = function() {
+            if(currentState !== GAME_STATE.PLAYING && currentState !== GAME_STATE.MULTIPLAYER) return;
+            while (nextNoteTime < audioCtx.currentTime + 0.1) {
+                const freq = melody[noteIndex % melody.length];
+                if(freq > 0) {
+                    const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.type = 'square'; 
+                    osc.frequency.setValueAtTime(freq, nextNoteTime);
+                    gain.gain.setValueAtTime(0.015, nextNoteTime); gain.gain.exponentialRampToValueAtTime(0.001, nextNoteTime + 0.1);
+                    osc.start(nextNoteTime); osc.stop(nextNoteTime + 0.15);
+                }
+                nextNoteTime += 0.12; noteIndex++;
+            }
+        }
+
+        const SAVE_KEY = 'sawblades_save_v1_2'; // Updated save key
+        const DEFAULT_SAVE = { 
+            profile: { name: "PLAYER", skin: "default" }, 
+            economy: { coins: 50, gumballCount: 0, wheelCount: 0 }, // Gave 50 starter coins to test wager
+            inventory: { skins: ["default"], bgs: ["default"] }, 
+            stats: { highScore: 0 }, 
+            settings: { bg: "default" }, 
+            leaderboard: [],
+            mpUnlocks: { turboDash: false, heavySlam: false, lightningFinisher: false, voidFinisher: false } // MP shop
+        };
+        let saveData = JSON.parse(localStorage.getItem(SAVE_KEY)) || JSON.parse(JSON.stringify(DEFAULT_SAVE));
+        if(!saveData.mpUnlocks) saveData.mpUnlocks = { turboDash: false, heavySlam: false, lightningFinisher: false, voidFinisher: false };
+
+        const RANKS = [ { min: 0, name: "FRESH MEAT", color: "#71717a", icon: "🥩" }, { min: 10, name: "RUSTY BOLT", color: "#a1a1aa", icon: "🔩" }, { min: 25, name: "SCRAP RAT", color: "#94a3b8", icon: "🐀" }, { min: 50, name: "GEAR GRINDER", color: "#cbd5e1", icon: "⚙" }, { min: 75, name: "STEEL SURVIVOR", color: "#ca8a04", icon: "🛡️" }, { min: 100, name: "BLADE RUNNER", color: "#facc15", icon: "🏃" }, { min: 150, name: "NEON DRIFTER", color: "#22d3ee", icon: "🏎️" }, { min: 175, name: "CYBER PUNK", color: "#67e8f9", icon: "🕶️" }, { min: 200, name: "SAWBLADE SAINT", color: "#4ade80", icon: "🙏" }, { min: 300, name: "TIME BENDER", color: "#a855f7", icon: "⏳" }, { min: 400, name: "REALITY HACKER", color: "#f472b6", icon: "💻" }, { min: 500, name: "SYSTEM ANOMALY", color: "#ef4444", icon: "⚠️" }, { min: 750, name: "BINARY GOD", color: "#3b82f6", icon: "0️⃣1️⃣" }, { min: 1000, name: "THE DEVELOPER", color: "#f00", icon: "👨‍💻" } ];
+        
+        const RARITY = { 
+            COMMON: { color: '#9ca3af', weight: 40 }, 
+            UNCOMMON: { color: '#22c55e', weight: 30 }, 
+            RARE: { color: '#3b82f6', weight: 15 }, 
+            EPIC: { color: '#a855f7', weight: 9 }, 
+            MYTHIC: { color: '#ef4444', weight: 5 }, 
+            LEGENDARY: { color: '#fbbf24', weight: 1 },
+            AMAZING: { color: '#0ea5e9', weight: 0.5 } 
+        };
+        
+        const SKINS = { 'default': { name: 'CLASSIC RED', color: '#ef4444', rarity: 'common' }, 'blue': { name: 'BLUE BLOCK', color: '#3b82f6', rarity: 'common' }, 'green': { name: 'GREEN BLOCK', color: '#22c55e', rarity: 'common' }, 'yellow': { name: 'YELLOW BLOCK', color: '#eab308', rarity: 'common' }, 'purple': { name: 'PURPLE BLOCK', color: '#a855f7', rarity: 'common' }, 'white': { name: 'GHOST WHITE', color: '#f3f4f6', rarity: 'common' }, 'gray': { name: 'SLATE GRAY', color: '#6b7280', rarity: 'common' }, 'orange': { name: 'ORANGE BLOCK', color: '#f97316', rarity: 'common' }, 'pink': { name: 'PINK BLOCK', color: '#fb7185', rarity: 'common' }, 'teal': { name: 'TEAL BLOCK', color: '#14b8a6', rarity: 'common' }, 'stripe_h': { name: 'HORIZON', color: '#ef4444', type: 'stripe_h', rarity: 'uncommon' }, 'stripe_v': { name: 'PRISONER', color: '#fff', type: 'stripe_v', rarity: 'uncommon' }, 'checkers': { name: 'RACE FLAG', color: '#fff', type: 'checkers', rarity: 'uncommon' }, 'target': { name: 'TARGET', color: '#ef4444', type: 'target', rarity: 'uncommon' }, 'creeper': { name: 'BOOM', color: '#22c55e', type: 'face_creeper', rarity: 'uncommon' }, 'smile': { name: 'HAPPY', color: '#eab308', type: 'face_smile', rarity: 'uncommon' }, 'boxer': { name: 'BOXER', color: '#fca5a5', type: 'headband', rarity: 'uncommon' }, 'bandit': { name: 'BANDIT', color: '#94a3b8', type: 'mask', rarity: 'uncommon' }, 'dark': { name: 'SHADOW', color: '#111', type: 'eyes_red', rarity: 'uncommon' }, 'gold_trim': { name: 'FANCY', color: '#444', type: 'gold_border', rarity: 'uncommon' }, 'ninja': { name: 'SHINOBI', color: '#171717', type: 'ninja', rarity: 'rare' }, 'robot': { name: 'BOT-01', color: '#94a3b8', type: 'robot', rarity: 'rare' }, 'slime': { name: 'GOO', color: '#a3e635', type: 'slime', rarity: 'rare' }, 'pumpkin': { name: 'JACK', color: '#f97316', type: 'pumpkin', rarity: 'rare' }, 'soldier': { name: 'MARINE', color: '#3f6212', type: 'helmet', rarity: 'rare' }, 'diver': { name: 'DEEP SEA', color: '#eab308', type: 'diver', rarity: 'rare' }, 'tv': { name: 'TV HEAD', color: '#3b82f6', type: 'tv', rarity: 'rare' }, 'amogus': { name: 'SUS', color: '#ef4444', type: 'visor', rarity: 'rare' }, 'king': { name: 'THE KING', color: '#eab308', type: 'king', rarity: 'epic' }, 'knight': { name: 'PALADIN', color: '#cbd5e1', type: 'knight', rarity: 'epic' }, 'cyborg': { name: 'CYBORG', color: '#475569', type: 'cyborg', rarity: 'epic' }, 'demon': { name: 'ONI', color: '#991b1b', type: 'demon', rarity: 'epic' }, 'angel': { name: 'SERAPH', color: '#fff', type: 'angel', rarity: 'epic' }, 'solar': { name: 'SOLAR', color: '#f97316', type: 'solar', rarity: 'mythic' }, 'nebula': { name: 'NEBULA', color: '#6366f1', type: 'nebula', rarity: 'mythic' }, 'matrix': { name: 'THE ONE', color: '#000', type: 'matrix', rarity: 'mythic' }, 'glitch': { name: 'MISSINGNO', color: '#000', type: 'glitch', rarity: 'legendary' }, 'plumbous': { name: 'PLUMBOUS', color: '#fbbf24', type: 'plumbous', rarity: 'common' }, 'markian': { name: 'MARKIAN', color: '#fff1f2', type: 'markian', rarity: 'rare' }, 'talia': { name: 'TALIA', color: '#fdba74', type: 'talia', rarity: 'common' }, 'diaper_dog': { name: 'DIAPER DOG', color: '#a16207', type: 'dog', rarity: 'common' }, 'nick': { name: 'NICK', color: '#000', type: 'nick', rarity: 'rare' }, 'walter': { name: 'WALTER', color: '#1e40af', type: 'walter', rarity: 'rare' }, 'thomas': { name: 'THOMAS', color: '#ffe0bd', type: 'thomas', rarity: 'rare' }, 'husband': { name: 'LYDIAS HUSBAND', color: '#fca5a5', type: 'husband', rarity: 'epic' }, 'candella': { name: 'CANDELLA', color: '#d97706', type: 'candella', rarity: 'epic' }, 'basic': { name: 'REID/JACK', color: '#fca5a5', type: 'basic', rarity: 'epic' }, 'sam_kim': { name: 'SAM KIM', color: '#854d0e', type: 'sam_kim', rarity: 'epic' }, 'wilks': { name: 'WILKS', color: '#fca5a5', type: 'wilks', rarity: 'mythic' }, 'curry': { name: 'CURRY', color: '#fff', type: 'curry', rarity: 'legendary' }, 'jcsmp_king': { name: 'JCSMP KING', color: '#fbbf24', type: 'jcsmp_king', rarity: 'legendary' },
+            'cosmic': { name: 'COSMIC', color: '#0ea5e9', type: 'cosmic', rarity: 'amazing' }
+        };
+        const BACKGROUNDS = { 'default': { name: 'DEEP SPACE', type: 'stars', rarity: 'common', color: '#202028' }, 'midnight': { name: 'MIDNIGHT', type: 'stars', rarity: 'common', color: '#0f172a' }, 'sunset': { name: 'SUNSET', type: 'sunset', rarity: 'rare', color: '#4a044e' }, 'grid': { name: 'RETRO GRID', type: 'grid', rarity: 'uncommon', color: '#170a1c' }, 'waves': { name: 'OCEANIC', type: 'waves', rarity: 'uncommon', color: '#0c4a6e' }, 'rain': { name: 'ACID RAIN', type: 'rain', rarity: 'uncommon', color: '#020617' }, 'circuit': { name: 'MAINFRAME', type: 'circuit', rarity: 'rare', color: '#052e16' }, 'snow': { name: 'BLIZZARD', type: 'snow', rarity: 'rare', color: '#1e293b' }, 'hex': { name: 'HEXAGON', type: 'hex', rarity: 'epic', color: '#111827' }, 'matrix': { name: 'THE SOURCE', type: 'matrix', rarity: 'epic', color: '#000' }, 'magma': { name: 'MOLTEN CORE', type: 'magma', rarity: 'epic', color: '#2b0a0a' }, 'hyperspace': { name: 'WARP SPEED', type: 'hyperspace', rarity: 'mythic', color: '#000' }, 'plasma': { name: 'ENERGY FIELD', type: 'plasma', rarity: 'legendary', color: '#000' }, 'void': { name: 'THE VOID', type: 'void', rarity: 'legendary', color: '#000' }, 'curry_court': { name: 'CURRYCOURT', type: 'curry_court', rarity: 'legendary', color: '#14532d' }, 'jcsmp': { name: 'JCSMP', type: 'jcsmp', rarity: 'legendary', color: '#60a5fa' }, 'mezz': { name: 'THE MEZZ', type: 'mezz', rarity: 'legendary', color: '#3f2c22' } };
+
+        // --- CLOUD & SAVE ---
+        function saveGame() {
+            localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+            if (GOOGLE_SCRIPT_URL) {
+                fetch(GOOGLE_SCRIPT_URL, {
+                    method: "POST", mode: "no-cors",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "saveData", userId: saveData.profile.name, data: saveData })
+                }).catch(e => console.log("Cloud Error", e));
+            }
+        }
+
+        window.submitScoreCloud = function(score) {
+            if (GOOGLE_SCRIPT_URL) {
+                fetch(GOOGLE_SCRIPT_URL, {
+                    method: "POST", mode: "no-cors",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "submit", name: saveData.profile.name, score: score, rank: getRankData(score).name })
+                }).catch(e => console.log("Score Error", e));
+            }
+        }
+
+        window.fetchLeaderboardCloud = async function() {
+            const list = document.getElementById('leaderboard-list'); list.innerHTML = 'Loading...';
+            if (!GOOGLE_SCRIPT_URL) { list.innerHTML = 'Offline Mode'; return; }
+            try {
+                let res = await fetch(GOOGLE_SCRIPT_URL + "?action=get");
+                let data = await res.json();
+                list.innerHTML = '';
+                data.forEach((s, i) => {
+                    const div = document.createElement('div'); div.className = `leaderboard-row ${i===0 ? 'gold' : ''}`;
+                    div.innerHTML = `<span>#${i+1} ${s.name}</span><span>${s.score} <span style="font-size:0.6rem; color:#888;">${s.rank||""}</span></span>`;
+                    list.appendChild(div);
+                });
+            } catch (e) { list.innerHTML = 'Error loading leaderboard.'; }
+        }
+
+        function getRankData(score) { for (let i = RANKS.length - 1; i >= 0; i--) if (score >= RANKS[i].min) return RANKS[i]; return RANKS[0]; }
+        // Base shop logic - Prices slightly lower as requested for balance
+        function getGumballCost() { return 3 + Math.floor(saveData.economy.gumballCount / 2) * 4; }
+        function getWheelCost() { return 3 + Math.floor(saveData.economy.wheelCount / 2) * 4; }
+
+        function renderRank(elementId, score) {
+            const rank = getRankData(score); const el = document.getElementById(elementId);
+            if(el) el.innerHTML = `<span class="rank-icon">${rank.icon}</span><span style="color: ${rank.color};">${rank.name}</span>`;
+        }
+
+        function renderPfp() { menuPfpCtx.clearRect(0,0,32,32); window.drawSkin(menuPfpCtx, 0, 0, 32, saveData.profile.skin, 0); }
+        window.updateName = function(newName) { if(newName && newName.length <= 12) { saveData.profile.name = newName.toUpperCase(); saveGame(); } else { alert("Name max 12 chars."); document.getElementById('player-name-input').value = saveData.profile.name; } }
+        window.wipeSave = function() { if(confirm("Are you sure?")) { localStorage.removeItem(SAVE_KEY); location.reload(); } }
+
+        // --- MP MENU & SHOP LOGIC ---
+        window.openMpMenu = function() {
+            document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden')); 
+            document.getElementById('mp-menu').classList.remove('hidden');
+        };
+
+        window.openMpShop = function() {
+            document.getElementById('mp-menu').classList.add('hidden');
+            document.getElementById('mp-shop').classList.remove('hidden');
+        };
+
+        window.buyMpUpgrade = function(item, price) {
+            if (saveData.mpUnlocks[item]) return alert("Already unlocked!");
+            if (saveData.economy.coins >= price) {
+                saveData.economy.coins -= price;
+                saveData.mpUnlocks[item] = true;
+                saveGame();
+                window.updateMenuUI();
+                alert("Purchased " + item + "!");
+            } else {
+                alert("Not enough coins!");
+            }
+        };
+
+        // --- MULTIPLAYER NETWORKING (Socket.io) ---
+        window.joinMultiplayer = function() {
+            let wagerStr = document.getElementById('wager-amount').value;
+            let wager = parseInt(wagerStr);
+            if (isNaN(wager) || wager < 2) return alert("Minimum wager is 2 coins!");
+            if (saveData.economy.coins < wager) return alert("Not enough coins in your balance!");
+
+            // Deduct wager
+            saveData.economy.coins -= wager;
+            saveGame();
+            currentWager = wager;
+            matchCoins = wager;
+            
+            document.getElementById('mp-menu').classList.add('hidden');
+            document.getElementById('ui-layer').classList.remove('hidden');
+            document.getElementById('mp-wager-display').classList.remove('hidden');
+            document.getElementById('hud-wager').innerText = matchCoins;
+
+            // Start loop
+            currentState = GAME_STATE.MULTIPLAYER;
+            player.x = width/2; player.y = groundY - 32; player.vx = 0; player.vy = 0;
+            particles = []; floatingTexts = []; player.trail = [];
+
+            // Connect to Render server
+            socket = io('https://sawblade-server.onrender.com');
+
+            socket.emit('join_multiplayer', { name: saveData.profile.name, skin: saveData.profile.skin, wager: currentWager });
+
+            socket.on('init_game', (data) => {
+                mpPlayers = data.players;
+                mpMapCoins = data.mapCoins;
+                mpPortals = data.extractionPortals;
+            });
+
+            socket.on('player_joined', (p) => { mpPlayers[p.id] = p; });
+            socket.on('player_moved', (p) => { if(mpPlayers[p.id]) { mpPlayers[p.id].x = p.x; mpPlayers[p.id].y = p.y; mpPlayers[p.id].isDashing = p.isDashing; } });
+            
+            socket.on('player_left', (id) => { delete mpPlayers[id]; });
+
+            socket.on('map_coins_update', (coins) => { mpMapCoins = coins; });
+
+            socket.on('update_inventory', (newTotal) => {
+                matchCoins = newTotal;
+                document.getElementById('hud-wager').innerText = matchCoins;
+            });
+
+            socket.on('player_killed', (data) => {
+                // If I died
+                if (data.victimId === socket.id) {
+                    currentState = GAME_STATE.GAMEOVER;
+                    socket.disconnect();
+                    document.getElementById('death-title').innerText = "ELIMINATED!";
+                    document.getElementById('sp-score-display').classList.add('hidden'); // hide score
+                    document.getElementById('coin-reward-text').innerHTML = `<span class="text-red-500">LOST WAGER: -${currentWager} COINS</span>`;
+                    document.getElementById('game-over').classList.remove('hidden');
+                } else {
+                    // Update state
+                    delete mpPlayers[data.victimId];
+                    // If I killed them
+                    if (data.killerId === socket.id) {
+                        matchCoins = data.newCoins;
+                        document.getElementById('hud-wager').innerText = matchCoins;
+                        playSound('coin');
+                        floatingTexts.push({text: "WAGER MULTIPLIED!", x: player.x, y: player.y-40, color: '#fbbf24', life: 2.0, vy: -1});
+                        
+                        // Finisher visual effects
+                        if(saveData.mpUnlocks.lightningFinisher) particles.push({x:0,y:0,w:width,h:height,life:0.5,type:'screen_flash', color:'rgba(255, 255, 255, 0.8)'});
+                        if(saveData.mpUnlocks.voidFinisher) {
+                            for(let i=0; i<30; i++) window.createParticles(player.x, player.y, '#000', 1);
+                        }
+                    }
+                }
+            });
+
+            socket.on('extraction_success', (securedCoins) => {
+                saveData.economy.coins += securedCoins;
+                saveGame();
+                socket.disconnect();
+                alert(`SUCCESSFUL EXTRACTION!\nSecured ${securedCoins} coins!`);
+                window.showMainMenu();
+            });
+        };
+
+        // --- TOOLTIP LOGIC ---
+        window.addEventListener('mousemove', e => {
+            const tooltip = document.getElementById('custom-tooltip');
+            if(!tooltip.classList.contains('hidden')) {
+                tooltip.style.left = e.clientX + 'px';
+                tooltip.style.top = e.clientY + 'px';
+            }
+        });
+// --- MINIGAME LOGIC (Canvas-based) ---
+        window.startGumball = function() {
+            if (currentState !== GAME_STATE.MENU) return; currentState = GAME_STATE.GUMBALL; particles = [];
+            document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden')); document.getElementById('gumball-ui').classList.remove('hidden');
+            gumball.state = 'idle'; gumball.knobAngle = 0; gumball.timer = 0;
+        };
+
+        window.turnKnob = function() {
+            const cost = getGumballCost();
+            if (saveData.economy.coins >= cost && gumball.state === 'idle') {
+                saveData.economy.coins -= cost; saveData.economy.gumballCount++; saveGame(); window.updateMenuUI();
+                gumball.state = 'turning'; gumball.timer = 0; playSound('click');
+            } else if (saveData.economy.coins < cost) { alert("NOT ENOUGH COINS!"); }
+        };
+
+        window.updateAndDrawGumball = function() {
+            ctx.fillStyle = '#111'; ctx.fillRect(0, 0, width, height);
+            stars.forEach(s => { s.blink++; if(Math.sin(s.blink * 0.1) > 0) { ctx.fillStyle = s.color; ctx.fillRect(s.x, s.y, s.size, s.size); } });
+            
+            for(let i=particles.length-1; i>=0; i--) { let p = particles[i]; p.x += p.vx; p.y += p.vy; p.vy += 0.2; p.life -= 0.02; ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.size, p.size); if (p.life <= 0) particles.splice(i, 1); } ctx.globalAlpha = 1.0;
+            ctx.save(); ctx.translate(width / 2, height / 2);
+            
+            // Machine Base
+            const baseGrd = ctx.createLinearGradient(-60, 0, 60, 0); baseGrd.addColorStop(0, '#7f1d1d'); baseGrd.addColorStop(0.5, '#ef4444'); baseGrd.addColorStop(1, '#7f1d1d');
+            ctx.fillStyle = baseGrd; ctx.fillRect(-60, 20, 120, 100);
+            ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(-65, 125, 130, 10); ctx.fillStyle = '#450a0a'; ctx.fillRect(-70, 100, 140, 25);
+            ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(0, 60, 20, 0, Math.PI*2); ctx.fill(); // Chute hole
+            
+            // Draw static mini-gumballs inside BEFORE drawing the glass globe
+            const gColors = ['#ef4444','#3b82f6','#22c55e','#fbbf24','#a855f7','#ec4899', '#0ea5e9'];
+            for(let i=0; i<35; i++) {
+                let gx = (Math.sin(i * 123) * 45); let gy = -30 + (Math.cos(i * 321) * 45);
+                if (Math.hypot(gx, gy - (-50)) < 60) {
+                    ctx.fillStyle = gColors[i%gColors.length];
+                    ctx.beginPath(); ctx.arc(gx, gy, 8, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle='rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(gx-2, gy-2, 2, 0, Math.PI*2); ctx.fill();
+                }
+            }
+
+            // Glass Globe
+            const globeGrd = ctx.createRadialGradient(-20, -70, 10, 0, -50, 70); globeGrd.addColorStop(0, 'rgba(255, 255, 255, 0.4)'); globeGrd.addColorStop(0.6, 'rgba(255, 255, 255, 0.05)'); globeGrd.addColorStop(1, 'rgba(0, 0, 0, 0.6)');
+            ctx.fillStyle = globeGrd; ctx.beginPath(); ctx.arc(0, -50, 70, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)'; ctx.beginPath(); ctx.ellipse(-25, -80, 25, 12, Math.PI / 6, 0, Math.PI * 2); ctx.fill();
+            
+            // Crank Mechanism
+            ctx.save(); ctx.translate(0, 60);
+            if (gumball.state === 'turning') { gumball.knobAngle += 0.15; if (gumball.knobAngle >= Math.PI * 2) { gumball.state = 'dropping'; gumball.timer = 0; gumball.knobAngle = 0; playSound('coin'); } }
+            ctx.rotate(gumball.knobAngle); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 3;
+            ctx.fillStyle = '#cbd5e1'; ctx.fillRect(-20, -7, 40, 14); ctx.fillRect(-7, -20, 14, 40); ctx.shadowColor = 'transparent'; ctx.restore();
+
+            // Dispensing Animation
+            if (gumball.state === 'dropping') { 
+                gumball.timer++; let dropY = 60 + gumball.timer * 3; 
+                ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(0, dropY, 15, 0, Math.PI * 2); ctx.fill(); 
+                if (gumball.timer > 35) { gumball.state = 'idle'; grantRandomPrize(true); } 
+            }
+            ctx.restore();
+        };
+
+        window.startWheel = function() {
+            if (currentState !== GAME_STATE.MENU) return; currentState = GAME_STATE.WHEEL; particles = [];
+            document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden')); document.getElementById('wheel-ui').classList.remove('hidden'); wheel.state = 'idle';
+        };
+
+        window.spinWheel = function() {
+            const cost = getWheelCost();
+            if (saveData.economy.coins >= cost && wheel.state === 'idle') {
+                saveData.economy.coins -= cost; saveData.economy.wheelCount++; saveGame(); window.updateMenuUI();
+                wheel.state = 'spinning'; wheel.velocity = Math.random() * 0.5 + 1.2; playSound('jump');
+            } else if (saveData.economy.coins < cost) { alert("NOT ENOUGH COINS!"); }
+        };
+
+        window.updateAndDrawWheel = function() {
+            ctx.fillStyle = '#111'; ctx.fillRect(0, 0, width, height);
+            stars.forEach(s => { s.blink++; if(Math.sin(s.blink * 0.1) > 0) { ctx.fillStyle = s.color; ctx.fillRect(s.x, s.y, s.size, s.size); } });
+            
+            for(let i=particles.length-1; i>=0; i--) { let p = particles[i]; p.x += p.vx; p.y += p.vy; p.vy += 0.2; p.life -= 0.02; ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.size, p.size); if (p.life <= 0) particles.splice(i, 1); } ctx.globalAlpha = 1.0;
+            ctx.save(); ctx.translate(width / 2, height / 2 - 50);
+            
+            if (wheel.state === 'spinning') {
+                wheel.velocity *= 0.985; wheel.angle += wheel.velocity;
+                if (wheel.velocity > 0.01 && Math.floor(wheel.angle / (Math.PI / 4)) !== Math.floor((wheel.angle - wheel.velocity) / (Math.PI / 4))) { playSound('tick'); }
+                if (wheel.velocity < 0.002) { wheel.state = 'idle'; wheel.velocity = 0; playSound('coin'); grantRandomPrize(false); }
+            }
+            
+            ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 10; ctx.rotate(wheel.angle);
+            // Slices
+            for (let i = 0; i < 8; i++) {
+                ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 140, i * (Math.PI / 4), (i + 1) * (Math.PI / 4));
+                const sliceGrd = ctx.createRadialGradient(0,0,0, 0,0,140);
+                if (i % 2 === 0) { sliceGrd.addColorStop(0, '#ef4444'); sliceGrd.addColorStop(1, '#991b1b'); } else { sliceGrd.addColorStop(0, '#fbbf24'); sliceGrd.addColorStop(1, '#b45309'); }
+                ctx.fillStyle = sliceGrd; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.stroke();
+            }
+            // Golden Rim
+            ctx.lineWidth = 10; ctx.strokeStyle = '#eab308'; ctx.beginPath(); ctx.arc(0,0, 145, 0, Math.PI*2); ctx.stroke();
+            // Silver Pegs
+            ctx.fillStyle = '#fff';
+            for(let i=0; i<8; i++) { let px = Math.cos(i*Math.PI/4) * 140; let py = Math.sin(i*Math.PI/4) * 140; ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI*2); ctx.fill(); }
+            // Center
+            ctx.shadowColor = 'transparent'; ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#666'; ctx.beginPath(); ctx.arc(-5, -5, 8, 0, Math.PI*2); ctx.fill(); ctx.restore();
+            
+            // Dynamic Ticker
+            let tickerAngle = 0; let sector = wheel.angle % (Math.PI/4); if (wheel.velocity > 0.01 && sector < 0.1) tickerAngle = -0.2;
+            ctx.save(); ctx.translate(width / 2, height / 2 - 200); ctx.rotate(tickerAngle);
+            ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 5; ctx.fillStyle = '#f8fafc';
+            ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(-15, -40); ctx.lineTo(15, -40); ctx.fill(); 
+            ctx.shadowColor = 'transparent'; ctx.restore();
+        };
+
+        function grantRandomPrize(isGumball) {
+            const isSkin = isGumball; const pool = isSkin ? Object.keys(SKINS) : Object.keys(BACKGROUNDS);
+            const unlocked = isSkin ? saveData.inventory.skins : saveData.inventory.bgs;
+            const lockedPool = pool.filter(item => !unlocked.includes(item));
+            
+            let prizeId, prizeName, prizeRarity, isDuplicate = false;
+            if (lockedPool.length > 0) { prizeId = lockedPool[Math.floor(Math.random() * lockedPool.length)]; unlocked.push(prizeId); saveGame(); } 
+            else { prizeId = pool[Math.floor(Math.random() * pool.length)]; isDuplicate = true; saveData.economy.coins += 25; saveGame(); }
+            
+            const itemDef = isSkin ? SKINS[prizeId] : BACKGROUNDS[prizeId];
+            prizeName = isDuplicate ? itemDef.name + " (DUP! +25🟡)" : itemDef.name; prizeRarity = itemDef.rarity;
+            
+            document.getElementById('prize-name').innerText = prizeName; document.getElementById('prize-rarity').innerText = prizeRarity.toUpperCase(); document.getElementById('prize-rarity').className = `text-xs mb-8 uppercase tracking-widest rarity-${prizeRarity}`;
+            prizeCtx.clearRect(0,0,32,32);
+            if (isSkin) window.drawSkin(prizeCtx, 0, 0, 32, prizeId, 0); else { prizeCtx.fillStyle = itemDef.color; prizeCtx.fillRect(0,0,32,32); }
+            
+            for(let i=0; i<60; i++) { const colors = ['#ef4444', '#3b82f6', '#22c55e', '#fbbf24', '#a855f7', '#0ea5e9']; window.createParticles(width/2, height/2, colors[Math.floor(Math.random()*colors.length)], 1); }
+            document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden')); document.getElementById('prize-reveal').classList.remove('hidden');
+        }
+
+        window.closePrize = function() { document.getElementById('prize-reveal').classList.add('hidden'); window.showMainMenu(); };
+
+        // --- DRAWING ---
+        window.createParticles = function(x, y, color, count) { for (let i = 0; i < count; i++) particles.push({ x, y, vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8, life: 1.0, size: Math.random() * 6 + 3, color }); }
+        window.spawnBlade = function() { const size = 64; const x = Math.random() * (width - size); const dir = Math.random() > 0.5 ? 1 : -1; const rotSpeed = dir * (0.1 + Math.random() * 0.5); blades.push({ x, y: -size - 20, size, vx: (Math.random() - 0.5) * 12, vy: 7.5, rot: Math.random() * 6.28, rotSpeed: rotSpeed, tagged: false, trail: [] }); }
+        window.handleJump = function() { if (player.grounded) { playSound('jump'); player.vy = player.jump; jumpCount = 1; player.grounded = false; } else if (jumpCount < 2) { playSound('jump'); player.vy = player.jump * 0.9; jumpCount = 2; window.createParticles(player.x + 16, player.y + 16, '#fff', 5); } }
+
+        window.drawBackground = function(ctx, width, height, tick) {
+            const bg = BACKGROUNDS[saveData.settings.bg] || BACKGROUNDS['default'];
+            if (bg.type === 'sunset') { const grd = ctx.createLinearGradient(0, 0, 0, height); grd.addColorStop(0, "#0f172a"); grd.addColorStop(0.5, "#4c1d95"); grd.addColorStop(1, "#be185d"); ctx.fillStyle = grd; } else { ctx.fillStyle = bg.color; }
+            ctx.fillRect(0, 0, width, height);
+            if (bg.type === 'stars' || bg.type === 'sunset') { stars.forEach(s => { s.blink++; if(Math.sin(s.blink * 0.1) > 0) { ctx.fillStyle = s.color; ctx.fillRect(s.x, s.y, s.size, s.size); } }); if (bg.type === 'sunset') { ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(width/2, height*0.7, 100, 0, Math.PI*2); ctx.fill(); for(let i=0; i<10; i++) { ctx.fillStyle = bg.color; ctx.fillRect(width/2 - 110, height*0.7 - 50 + i*15, 220, 5); } } }
+            else if (bg.type === 'mezz') { const floorHeight = 100; for(let i=0; i<width; i+=40) { ctx.fillStyle = i%80===0 ? '#5d4037' : '#4e342e'; ctx.fillRect(i, height-floorHeight, 40, floorHeight); } ctx.fillStyle = '#000'; ctx.fillRect(0, height-floorHeight-20, width, 10); for(let i=0; i<width; i+=60) ctx.fillRect(i, height-floorHeight-20, 5, 20); const shelfY = height/2 - 100; ctx.fillStyle = '#261b16'; ctx.fillRect(50, shelfY, width-100, 150); ctx.fillStyle = '#3e2723'; ctx.fillRect(50, shelfY + 50, width-100, 10); ctx.fillRect(50, shelfY + 100, width-100, 10); }
+            else if (bg.type === 'curry_court') { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(50, 50, width-100, height-100); ctx.beginPath(); ctx.moveTo(width/2, 50); ctx.lineTo(width/2, height-50); ctx.stroke(); ctx.beginPath(); ctx.arc(width/2, height/2, 50, 0, Math.PI*2); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.font = 'bold 100px "Press Start 2P"'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.globalAlpha = 0.3; ctx.fillText('DA', width/2, height/2); ctx.globalAlpha = 1.0; }
+            else if (bg.type === 'jcsmp') { const blockSize = 40; for(let x=0; x<width; x+=blockSize) { const noise = Math.sin(x*0.01 + tick*0.01) * 3; const h = height/2 + noise * blockSize; ctx.fillStyle = '#22c55e'; ctx.fillRect(x, h, blockSize, blockSize); ctx.fillStyle = '#78350f'; ctx.fillRect(x, h+blockSize, blockSize, height-h-blockSize); } }
+            else if (bg.type === 'grid') { ctx.strokeStyle = '#d946ef'; ctx.lineWidth = 1; const offset = (tick * 2) % 40; for(let y = 0; y < height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y + offset); ctx.lineTo(width, y + offset); ctx.stroke(); } }
+        };
+
+        window.drawSkin = function(ctx, x, y, size, skinId, frame) {
+            const skin = SKINS[skinId] || SKINS['default']; const s = size; ctx.save(); ctx.translate(x, y);
+            
+            if(skin.type === 'glitch') { ctx.fillStyle = `hsl(${Math.random()*360}, 100%, 50%)`; ctx.fillRect(Math.random()*4-2, Math.random()*4-2, s, s); ctx.globalCompositeOperation = 'difference'; ctx.fillStyle = '#fff'; ctx.fillRect(0,0,s,s); ctx.restore(); return; }
+            if(skin.type === 'solar') { ctx.shadowBlur = 10; ctx.shadowColor = '#f97316'; } if(skin.type === 'nebula') { ctx.shadowBlur = 10; ctx.shadowColor = '#d946ef'; }
+            if(skin.type === 'cosmic') { ctx.shadowBlur = 15; ctx.shadowColor = '#0ea5e9'; }
+            if(skin.type === 'matrix') { ctx.strokeStyle = '#0f0'; ctx.lineWidth = 1; ctx.strokeRect(0,0,s,s); }
+            
+            ctx.fillStyle = skin.color; ctx.fillRect(0, 0, s, s); ctx.shadowBlur = 0;
+
+            if(skin.type === 'curry') { ctx.fillStyle = '#fff'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#166534'; ctx.font = '10px monospace'; ctx.fillText('22', 8, 20); ctx.strokeStyle = '#999'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(28, 10); ctx.lineTo(36, -10); ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(36, -10, 4, 0, Math.PI*2); ctx.stroke(); }
+            else if(skin.type === 'wilks') { ctx.fillStyle = '#dcb28b'; ctx.fillRect(0,0,s,s); ctx.fillStyle = 'rgba(0,0,0,0.1)'; ctx.fillRect(4, 12, 10, 8); ctx.fillRect(18, 12, 10, 8); ctx.fillRect(10, 22, 12, 8); ctx.fillStyle = '#000'; ctx.fillRect(10,6,4,2); ctx.fillRect(18,6,4,2); ctx.fillRect(12,10,8,2); }
+            else if(skin.type === 'plumbous') { ctx.save(); ctx.translate(4,4); ctx.scale(0.8, 0.8); ctx.fillStyle = '#fbbf24'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#000'; ctx.fillRect(4,6,6,6); ctx.fillRect(14,6,6,6); ctx.fillRect(24,6,4,6); ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(8, 28, 4, 0, Math.PI*2); ctx.arc(24, 28, 4, 0, Math.PI*2); ctx.fill(); ctx.restore(); }
+            else if(skin.type === 'candella') { ctx.fillStyle = '#000'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#d4a373'; ctx.fillRect(4,4,24,24); ctx.fillStyle = '#000'; ctx.fillRect(0,0,32,8); ctx.fillRect(0,0,4,32); ctx.fillRect(28,0,4,32); ctx.fillStyle = '#000'; ctx.fillRect(8,12,4,4); ctx.fillRect(20,12,4,4); ctx.fillStyle = '#be123c'; ctx.fillRect(12,22,8,2); }
+            else if(skin.type === 'talia') { ctx.save(); ctx.translate(-4,-4); ctx.scale(1.25, 1.25); ctx.fillStyle = '#3f2c22'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#a16207'; ctx.fillRect(6,8,20,20); ctx.fillStyle = '#000'; ctx.fillRect(10,14,4,4); ctx.fillRect(20,14,4,4); ctx.restore(); }
+            else if(skin.type === 'thomas') { ctx.save(); ctx.translate(-4,-4); ctx.scale(1.25, 1.25); ctx.fillStyle = '#ffe0bd'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#fef08a'; ctx.fillRect(0,0,32,10); ctx.fillStyle = '#000'; ctx.fillRect(10,14,4,4); ctx.fillRect(20,14,4,4); ctx.restore(); }
+            else if(skin.type === 'markian') { ctx.fillStyle = '#fff1f2'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#451a03'; ctx.fillRect(0,0,32,8); ctx.fillRect(2,6,4,4); ctx.fillRect(26,5,4,5); ctx.fillStyle = '#ef4444'; ctx.fillRect(6,12,2,2); ctx.fillRect(24,20,3,3); ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(16, 22, 6, 0, Math.PI); ctx.stroke(); ctx.fillRect(8,12,4,4); ctx.fillRect(20,12,4,4); }
+            else if(skin.type === 'husband') { ctx.fillStyle = '#573018'; ctx.fillRect(0,0,32,8); ctx.fillStyle = '#fca5a5'; ctx.fillRect(0,8,32,24); ctx.fillStyle = '#0021A5'; ctx.fillRect(0,20,32,12); ctx.fillStyle = '#FA4616'; ctx.fillRect(12,24,8,4); ctx.fillStyle = '#22c55e'; ctx.fillRect(14,25,4,2); ctx.fillStyle = '#000'; ctx.fillRect(8,14,4,4); ctx.fillRect(20,14,4,4); }
+            else if(skin.type === 'walter') { ctx.fillStyle = '#1e40af'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#dc2626'; ctx.fillRect(0,10,32,4); ctx.fillStyle = '#fca5a5'; ctx.fillRect(4,4,24,20); ctx.fillStyle = '#9ca3af'; ctx.fillRect(4,4,24,4); ctx.fillStyle = '#000'; ctx.fillRect(8,12,2,2); ctx.fillRect(22,12,2,2); }
+            else if(skin.type === 'nick') { ctx.fillStyle = '#fef08a'; ctx.fillRect(4,0,24,8); ctx.fillStyle = '#fca5a5'; ctx.fillRect(8,4,16,14); ctx.fillStyle = '#000'; ctx.fillRect(0,18,32,14); ctx.fillRect(0,8,8,10); ctx.fillRect(24,8,8,10); ctx.fillStyle = '#000'; ctx.fillRect(10,10,4,4); ctx.fillRect(18,10,4,4); }
+            else if(skin.type === 'sam_kim') { ctx.fillStyle = '#a16207'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#000'; ctx.fillRect(0,0,32,6); ctx.fillStyle = '#fff'; ctx.fillRect(6, 20, 20, 8); ctx.fillRect(12, 28, 4, 4); ctx.fillRect(20, 28, 6, 10); ctx.fillStyle = '#000'; ctx.fillRect(8,12,4,4); ctx.fillRect(20,12,4,4); ctx.fillStyle = '#fff'; ctx.fillRect(26, 10, 8, 16); ctx.fillStyle = '#3b82f6'; ctx.fillRect(28, 14, 4, 4); }
+            else if(skin.type === 'jcsmp_king') { ctx.fillStyle = '#573018'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#fca5a5'; ctx.fillRect(4,8,24,24); ctx.fillStyle = '#fbbf24'; ctx.fillRect(0,0,32,6); ctx.fillRect(0,-4,4,4); ctx.fillRect(14,-4,4,4); ctx.fillRect(28,-4,4,4); ctx.fillStyle = '#000'; ctx.fillRect(8,14,4,4); ctx.fillRect(20,14,4,4); ctx.fillStyle = '#ef4444'; ctx.fillRect(4,24,24,8); }
+            else if(skin.type === 'dog') { ctx.fillStyle = '#a16207'; ctx.fillRect(0,0,s,s); ctx.fillStyle = '#fff'; ctx.fillRect(0,20,32,12); ctx.fillStyle = '#000'; ctx.fillRect(6,10,4,4); ctx.fillRect(22,10,4,4); ctx.fillRect(14,16,4,4); }
+            else if(skin.type === 'basic') { ctx.fillStyle = '#573018'; ctx.fillRect(0,0,32,10); ctx.fillStyle = '#fca5a5'; ctx.fillRect(0,10,32,22); ctx.fillStyle = '#000'; ctx.fillRect(8,16,4,4); ctx.fillRect(20,16,4,4); }
+            else if(skin.type === 'stripe_h') { ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, s/3, s, s/3); }
+            else if(skin.type === 'cosmic') { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(16, 16, 8, 0, Math.PI*2); ctx.fill(); }
+            else { ctx.fillStyle = '#fff'; ctx.fillRect(4, 8, 8, 8); ctx.fillRect(20, 8, 8, 8); ctx.fillStyle = '#000'; ctx.fillRect(8, 10, 4, 4); ctx.fillRect(24, 10, 4, 4); }
+            
+            // Apply universal 3D shading over all skins
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)'; // Top highlight
+            ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(s,0); ctx.lineTo(s-4,4); ctx.lineTo(4,4); ctx.fill();
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.3)'; // Bottom shadow
+            ctx.beginPath(); ctx.moveTo(0,s); ctx.lineTo(s,s); ctx.lineTo(s-4,s-4); ctx.lineTo(4,s-4); ctx.fill();
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.15)'; // Right shadow
+            ctx.beginPath(); ctx.moveTo(s,0); ctx.lineTo(s,s); ctx.lineTo(s-4,s-4); ctx.lineTo(s-4,4); ctx.fill();
+
+            ctx.restore();
+        };
+
+        // --- MANAGERS ---
+        window.updateMenuUI = function() {
+            document.getElementById('menu-coins').innerText = saveData.economy.coins;
+            renderRank('menu-rank-container', saveData.stats.highScore); renderPfp();
+            document.getElementById('player-name-input').value = saveData.profile.name;
+            document.getElementById('menu-rank-text').innerText = getRankData(saveData.stats.highScore).name;
+            document.getElementById('hud-coins').innerText = saveData.economy.coins;
+            document.getElementById('best-val').innerText = saveData.stats.highScore;
+            document.getElementById('menu-gumball-btn').innerText = `GUMBALL (${getGumballCost()}🟡)`;
+            document.getElementById('gumball-btn').innerText = `TURN (${getGumballCost()}🟡)`;
+            document.getElementById('menu-wheel-btn').innerText = `SPIN WHEEL (${getWheelCost()}🟡)`;
+            document.getElementById('wheel-spin-btn').innerText = `SPIN (${getWheelCost()}🟡)`;
+            document.getElementById('connection-status').innerText = GOOGLE_SCRIPT_URL ? "ONLINE (Sheets)" : "LOCAL MODE";
+            document.getElementById('mp-wager-display').classList.add('hidden'); // default hidden
+        }
+
+        window.showMainMenu = function() { currentState = GAME_STATE.MENU; document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden')); document.getElementById('menu').classList.remove('hidden'); window.updateMenuUI(); document.getElementById('custom-tooltip').classList.add('hidden'); };
+        window.showSkins = function() { document.getElementById('menu').classList.add('hidden'); document.getElementById('skin-menu').classList.remove('hidden'); renderGrid('skin'); };
+        window.showBackgrounds = function() { document.getElementById('menu').classList.add('hidden'); document.getElementById('bg-menu').classList.remove('hidden'); renderGrid('bg'); };
+        window.showLeaderboard = function() { document.getElementById('leaderboard-modal').classList.remove('hidden'); window.fetchLeaderboardCloud(); };
+        window.showChangelog = function() { document.getElementById('changelog-modal').classList.remove('hidden'); };
+        window.showSettings = function() { document.getElementById('settings-modal').classList.remove('hidden'); };
+        
+        window.startGame = function() {
+            playSound('click'); if (audioCtx.state === 'suspended') audioCtx.resume();
+            currentState = GAME_STATE.PLAYING; score = 0; gameTime = 100; blades = []; items = []; particles = []; floatingTexts = []; spawnTimer = 0; spawnRate = 45; player.trail = []; player.x = width/2 - 16; player.y = groundY - 32; earnedCoins = 0;
+            isDashing = false; dashTimer = 0; dashCooldown = 0;
+            document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden')); document.getElementById('ui-layer').classList.remove('hidden'); document.getElementById('time-container').classList.remove('hidden');
+            window.updateMenuUI();
+        }
+
+        window.triggerDeath = function() {
+            playSound('gameover');
+            currentState = GAME_STATE.DEATH;
+            deathTimer = 80; 
+            
+            for(let i=0; i<80; i++) {
+                particles.push({ 
+                    x: player.x + 16, y: player.y + 16, 
+                    vx: (Math.random()-0.5) * 30, vy: (Math.random()-0.5) * 30, 
+                    life: 2.0, size: Math.random() * 10 + 2, color: Math.random() > 0.5 ? '#ef4444' : '#fbbf24' 
+                });
+            }
+        }
+
+        window.showGameOver = function() {
+            currentState = GAME_STATE.GAMEOVER;
+            if (score > saveData.stats.highScore) { saveData.stats.highScore = score; window.submitScoreCloud(score); }
+            
+            // --- SINGLEPLAYER COIN NERF APPLIED HERE ---
+            // Previously Math.ceil(score * 0.5), now greatly reduced to balance MP economy
+            const earned = Math.ceil(score * 0.1); 
+            saveData.economy.coins += earned; saveGame();
+            
+            document.getElementById('death-title').innerText = "GAME OVER";
+            document.getElementById('sp-score-display').classList.remove('hidden');
+            document.getElementById('final-score').innerText = score; 
+            document.getElementById('coin-reward-text').innerHTML = `+<span id="earned-coins">${earned}</span> COINS`;
+            
+            renderRank('game-over-rank', score); document.getElementById('game-over').classList.remove('hidden');
+        }
+
+        function renderGrid(type) {
+            const isSkin = type === 'skin'; const grid = document.getElementById(isSkin ? 'skin-grid' : 'bg-grid'); grid.innerHTML = '';
+            const allItems = Object.keys(isSkin ? SKINS : BACKGROUNDS); const unlocked = isSkin ? saveData.inventory.skins : saveData.inventory.bgs; const current = isSkin ? saveData.profile.skin : saveData.settings.bg;
+            document.getElementById(isSkin ? 'skin-count' : 'bg-count').innerText = `${unlocked.length}/${allItems.length} UNLOCKED`;
+            const rarityOrder = ['common', 'uncommon', 'rare', 'epic', 'mythic', 'legendary', 'amazing'];
+            allItems.sort((a,b) => rarityOrder.indexOf((isSkin ? SKINS[a] : BACKGROUNDS[a]).rarity) - rarityOrder.indexOf((isSkin ? SKINS[b] : BACKGROUNDS[b]).rarity));
+            allItems.forEach(id => {
+                const item = isSkin ? SKINS[id] : BACKGROUNDS[id];
+                const c = document.createElement('canvas'); c.width=32; c.height=32; c.className = `skin-item rarity-${item.rarity} ${current === id ? 'selected' : ''}`;
+                if(!unlocked.includes(id)) c.classList.add('locked');
+                else {
+                    const ctx = c.getContext('2d');
+                    if(isSkin) window.drawSkin(ctx, 0, 0, 32, id, 0); else { ctx.fillStyle = item.color; ctx.fillRect(0,0,32,32); }
+                    c.onclick = () => { playSound('click'); if(isSkin) saveData.profile.skin = id; else saveData.settings.bg = id; saveGame(); renderGrid(type); if(isSkin) { previewCtx.clearRect(0,0,32,32); window.drawSkin(previewCtx, 0, 0, 32, id, globalTick); } };
+                }
+                
+                c.onmouseenter = () => {
+                    const tooltip = document.getElementById('custom-tooltip');
+                    tooltip.classList.remove('hidden');
+                    document.getElementById('tooltip-name').innerText = item.name;
+                    document.getElementById('tooltip-rarity').innerText = item.rarity.toUpperCase();
+                    document.getElementById('tooltip-rarity').style.color = RARITY[item.rarity.toUpperCase()].color;
+                };
+                c.onmouseleave = () => { document.getElementById('custom-tooltip').classList.add('hidden'); };
+
+                grid.appendChild(c);
+            });
+        }
+
+        // --- MAIN LOOP ---
+        window.loop = function() {
+            requestAnimationFrame(window.loop);
+            scheduleAudio();
+            
+            let timeScale = 1.0;
+            if ((currentState === GAME_STATE.PLAYING || currentState === GAME_STATE.MULTIPLAYER) && isDashing) timeScale = 0.15;
+            if (currentState === GAME_STATE.DEATH) timeScale = 0.05;
+
+            if(currentState !== GAME_STATE.MENU && currentState !== GAME_STATE.GUMBALL && currentState !== GAME_STATE.WHEEL) {
+                if ((currentState === GAME_STATE.PLAYING || currentState === GAME_STATE.MULTIPLAYER) && isDashing) {
+                    ctx.fillStyle = '#650000';
+                    ctx.fillRect(0, 0, width, height);
+                } else if (currentState === GAME_STATE.DEATH) {
+                    ctx.fillStyle = deathTimer % 4 < 2 ? '#fff' : '#ef4444';
+                    ctx.fillRect(0, 0, width, height);
+                } else {
+                    window.drawBackground(ctx, width, height, globalTick);
+                }
+            } else { 
+                ctx.fillStyle = '#111'; ctx.fillRect(0,0,width,height); 
+                stars.forEach(s => { s.blink++; if(Math.sin(s.blink * 0.1) > 0) { ctx.fillStyle = s.color; ctx.fillRect(s.x, s.y, s.size, s.size); } }); 
+            }
+            
+            if (currentState === GAME_STATE.GUMBALL) { window.updateAndDrawGumball(); return; }
+            if (currentState === GAME_STATE.WHEEL) { window.updateAndDrawWheel(); return; }
+
+            if (currentState === GAME_STATE.DEATH) {
+                deathTimer--;
+                if (deathTimer <= 0) window.showGameOver();
+                for(let i=particles.length-1; i>=0; i--) { let p = particles[i]; p.x += p.vx * 0.8; p.y += p.vy * 0.8; p.life -= 0.03; if (p.life <= 0) particles.splice(i, 1); }
+            }
+
+            if (currentState === GAME_STATE.PLAYING || currentState === GAME_STATE.MULTIPLAYER || currentState === GAME_STATE.DEATH) {
+                globalTick++; 
+                if (currentState === GAME_STATE.PLAYING) {
+                    gameTime -= 0.18 * timeScale; 
+                    if (gameTime <= 0) window.triggerDeath(); 
+                    document.getElementById('time-fill').style.width = Math.max(0, gameTime) + "%";
+                }
+                
+                if (isDashing && currentState !== GAME_STATE.DEATH) {
+                    dashTimer--;
+                    player.x += player.vx; 
+                    player.trail.unshift({x: player.x, y: player.y, a: player.angle, color: '#ffffff'});
+                    if(player.trail.length > 15) player.trail.pop();
+                    if (dashTimer <= 0) { isDashing = false; player.vx *= 0.3; }
+                } else if (currentState !== GAME_STATE.DEATH) {
+                    if (dashCooldown > 0) dashCooldown--;
+                    if (keys['ArrowLeft'] || keys['KeyA']) player.vx = -player.speed; else if (keys['ArrowRight'] || keys['KeyD']) player.vx = player.speed; else player.vx *= 0.75; 
+                    player.vy += player.gravity; player.x += player.vx; player.y += player.vy;
+                    const hue = (globalTick * 5) % 360; 
+                    player.trail.unshift({x: player.x, y: player.y, a: player.angle, color: `hsl(${hue}, 80%, 60%)`}); 
+                    if(player.trail.length > 8) player.trail.pop();
+                }
+
+                // Screen Wrap for Multiplayer, Hard Bounds for Singleplayer
+                if (currentState === GAME_STATE.MULTIPLAYER) {
+                    if (player.x < 0) player.x = width; 
+                    if (player.x > width) player.x = 0;
+                } else {
+                    if (player.x < 0) player.x = 0; 
+                    if (player.x > width - player.w) player.x = width - player.w;
+                }
+
+                if (player.y > groundY - player.h) {
+                    player.y = groundY - player.h; 
+                    if (!isDashing && currentState !== GAME_STATE.DEATH) { player.vy = 0; player.grounded = true; jumpCount = 0; }
+                }
+
+                // --- MULTIPLAYER SPECIFIC LOGIC ---
+                if (currentState === GAME_STATE.MULTIPLAYER) {
+                    if(socket) socket.emit('move', { x: player.x, y: player.y, isDashing: isDashing });
+
+                    let hitBoxRadius = saveData.mpUnlocks.heavySlam ? 50 : 35; // Shop upgrade applied
+                    
+                    // Collision with other players (Killing them)
+                    if(isDashing || player.vy > 8) { 
+                        for(let id in mpPlayers) {
+                            if(id !== socket.id) {
+                                let op = mpPlayers[id];
+                                if(Math.hypot((player.x+16)-(op.x+16), (player.y+16)-(op.y+16)) < hitBoxRadius) {
+                                    socket.emit('combat_kill', id);
+                                    // Bounce off
+                                    player.vy = -10; 
+                                }
+                            }
+                        }
+                    }
+
+                    // Collecting Map Coins
+                    mpMapCoins.forEach(c => {
+                        if(Math.hypot((player.x+16)-c.x, (player.y+16)-(groundY-10)) < 30) {
+                            socket.emit('collect_coin', c.id);
+                        }
+                    });
+
+                    // Portals & Extraction
+                    mpPortals.forEach(p => {
+                        let px = (p.x % width + width) % width; // Map wide coordinates to screen
+                        let dist = Math.hypot((player.x+16)-px, (player.y+16)-(groundY-40));
+                        if(dist < 40 && keys['KeyE']) {
+                            socket.emit('extract');
+                            keys['KeyE'] = false; // Prevent spam
+                        }
+                    });
+                }
+                
+                // --- SINGLEPLAYER BLADE LOGIC ---
+                if (currentState === GAME_STATE.PLAYING) {
+                    let taggedIndices = []; for (let i = blades.length - 1; i >= 0; i--) { if (blades[i].tagged) taggedIndices.push(i); }
+                    if (taggedIndices.length > 0) {
+                        let multiplier = taggedIndices.length > 1 ? 2 : 1; 
+                        if (taggedIndices.length >= 4) { score *= 2; playSound('coin'); floatingTexts.push({text: "TOTAL SCORE x2!!!", x: width/2, y: height/2, color: '#ef4444', life: 2.0, vy: -1}); particles.push({x:0,y:0,w:width,h:height,life:0.5,type:'screen_flash', color:'rgba(255, 255, 255, 0.8)'}); } 
+                        else if (taggedIndices.length > 1) { floatingTexts.push({text: taggedIndices.length + "x COMBO!", x: player.x, y: player.y-20, color: '#fbbf24', life: 1.0, vy: -1.5}); }
+                        for (let i = blades.length - 1; i >= 0; i--) { if (blades[i].tagged) { const b = blades[i]; window.createParticles(b.x + b.size/2, b.y + b.size/2, '#4ade80', 10); items.push({ x: b.x + b.size/2, y: b.y + b.size/2, vx: (Math.random()-0.5)*10, vy: -7, pulse: 0 }); blades.splice(i, 1); score += multiplier; } }
+                        particles.push({x:0,y:groundY,w:width,h:5,life:0.5,type:'flash'});
+                    }
+                    
+                    spawnTimer += timeScale; if (spawnTimer > spawnRate) { window.spawnBlade(); spawnTimer = 0; spawnRate = Math.max(8, spawnRate - 0.08); }
+                    
+                    for (let i = blades.length - 1; i >= 0; i--) {
+                        let b = blades[i]; b.x += b.vx * timeScale; b.y += b.vy * timeScale; b.rot += b.rotSpeed * timeScale; 
+                        if (b.x < 0) { b.x = 0; b.vx *= -1; } if (b.x > width - b.size) { b.x = width - b.size; b.vx *= -1; } if (b.y > groundY - b.size) { b.y = groundY - b.size; b.vy *= -0.5; }
+                        
+                        if (!isDashing && Math.hypot((player.x + 16) - (b.x + 32), (player.y + 16) - (b.y + 32)) < 36) { window.triggerDeath(); return; }
+                        if (!b.tagged && (player.y + 32) < b.y + 40 && Math.abs((player.x + 16) - (b.x + 32)) < 55) { b.tagged = true; window.createParticles(b.x + 32, b.y, '#4ade80', 8); }
+                    }
+                }
+                
+                items.forEach((it, idx) => {
+                    it.x += it.vx * timeScale; it.y += it.vy * timeScale; it.vy += 0.4 * timeScale; it.pulse += 0.2 * timeScale; 
+                    if (it.y > groundY - 10) { it.y = groundY - 10; it.vy *= -0.5; it.vx *= 0.6; if(Math.abs(it.vx)<0.1)it.vx=0; }
+                    if (currentState === GAME_STATE.PLAYING && Math.hypot((player.x + 16) - it.x, (player.y + 16) - it.y) < 45) { playSound('coin'); gameTime = Math.min(100, gameTime + 15); items.splice(idx, 1); window.createParticles(it.x, it.y, '#fbbf24', 8); }
+                });
+                
+                for(let i=particles.length-1; i>=0; i--) { let p = particles[i]; if(p.type === 'flash') p.life -= 0.1 * timeScale; else { p.x += p.vx * timeScale; p.y += p.vy * timeScale; p.life -= 0.03 * timeScale; } if (p.life <= 0) particles.splice(i, 1); }
+                for(let i=floatingTexts.length-1; i>=0; i--) { let ft = floatingTexts[i]; ft.y += ft.vy * timeScale; ft.life -= 0.02 * timeScale; if (ft.life <= 0) floatingTexts.splice(i, 1); }
+            }
+            window.drawGame();
+        }
+
+        window.drawGame = function() {
+            let dashing = typeof isDashing !== 'undefined' && isDashing;
+            let dying = currentState === GAME_STATE.DEATH;
+
+            ctx.save();
+            if (dying) { ctx.translate((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20); }
+
+            // Score Background (Only in SP)
+            if(currentState === GAME_STATE.PLAYING || currentState === GAME_STATE.GAMEOVER || dying) { 
+                ctx.save(); ctx.fillStyle = dashing ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.05)'; 
+                ctx.font = 'bold 180px "Press Start 2P", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; 
+                ctx.fillText(score, width / 2, height / 2 - 20); ctx.restore(); 
+            }
+            
+            if (dashing || dying) {
+                ctx.fillStyle = '#000'; ctx.fillRect(0, groundY, width, height - groundY);
+            } else {
+                const tileSize = 40; for(let row=0; row < (height-groundY)/tileSize + 1; row++) { for(let col=0; col < width/tileSize + 1; col++) { ctx.fillStyle = (row + col) % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.2)'; ctx.fillRect(col * tileSize, groundY + row * tileSize, tileSize, tileSize); } }
+                ctx.fillStyle = '#fff'; ctx.fillRect(0, groundY, width, 4);
+            }
+
+            // --- MULTIPLAYER DRAWING ---
+            if (currentState === GAME_STATE.MULTIPLAYER) {
+                // Map Coins
+                mpMapCoins.forEach(c => {
+                    ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(c.x, groundY-10, 6, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(c.x-2, groundY-12, 2, 0, Math.PI*2); ctx.fill();
+                });
+
+                // Extraction Portals & Distance Ping
+                mpPortals.forEach(p => {
+                    let px = (p.x % width + width) % width;
+                    ctx.fillStyle = 'purple';
+                    ctx.beginPath(); ctx.arc(px, groundY - 40, 40, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = '#fff'; ctx.font = "10px Arial"; ctx.textAlign = "center";
+                    ctx.fillText("[PRESS E] TO EXTRACT", px, groundY - 90);
+
+                    // Distance Ping if far away
+                    let dx = px - (player.x+16);
+                    let dy = (groundY - 40) - (player.y+16);
+                    let dist = Math.hypot(dx, dy);
+                    if (dist > 300) {
+                        let angle = Math.atan2(dy, dx);
+                        let pingX = (player.x+16) + Math.cos(angle)*150;
+                        let pingY = (player.y+16) + Math.sin(angle)*150;
+                        ctx.fillStyle = 'rgba(168, 85, 247, 0.8)';
+                        ctx.beginPath(); ctx.arc(pingX, pingY, 10, 0, Math.PI*2); ctx.fill();
+                        ctx.fillStyle = '#fff'; ctx.font = "10px Arial"; ctx.fillText(Math.floor(dist)+"m", pingX, pingY+15);
+                    }
+                });
+
+                // Other Players
+                for (let id in mpPlayers) {
+                    if (id !== socket.id) {
+                        let op = mpPlayers[id];
+                        ctx.save();
+                        ctx.translate(op.x + 16, op.y + 16);
+                        
+                        // Draw their skin
+                        window.drawSkin(ctx, -16, -16, 32, op.skin || 'default', globalTick);
+                        
+                        // Draw Name and Wager
+                        ctx.fillStyle = '#fff'; ctx.font = '8px "Press Start 2P"'; ctx.textAlign = 'center';
+                        ctx.fillText(op.name, 0, -25);
+                        ctx.fillStyle = '#fbbf24'; ctx.fillText(`W: ${op.wager}`, 0, -35);
+                        ctx.restore();
+                    }
+                }
+            }
+            
+            particles.forEach(p => { 
+                if(p.type === 'flash') { ctx.fillStyle = dashing ? `rgba(255, 0, 0, ${p.life * 0.4})` : `rgba(74, 222, 128, ${p.life * 0.4})`; ctx.fillRect(0, groundY, width, height-groundY); } 
+                else if (p.type === 'screen_flash') { ctx.fillStyle = p.color; ctx.fillRect(0, 0, width, height); } 
+            });
+            
+            if(currentState === GAME_STATE.PLAYING || currentState === GAME_STATE.GAMEOVER || dying) {
+                blades.forEach(b => { 
+                    ctx.save(); 
+                    if(b.trail.length > 0) { b.trail.forEach((t, i) => { ctx.globalAlpha = 0.2 * (1 - i/b.trail.length); ctx.translate(t.x + 32, t.y + 32); ctx.rotate(t.rot); ctx.fillStyle = dashing ? '#000' : '#fff'; ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI*2); ctx.fill(); ctx.rotate(-t.rot); ctx.translate(-(t.x + 32), -(t.y + 32)); }); } 
+                    ctx.globalAlpha = 1.0; ctx.translate(b.x + 32, b.y + 32); ctx.rotate(b.rot); const isTagged = b.tagged; 
+                    
+                    ctx.fillStyle = dashing ? '#000' : (isTagged ? '#22c55e' : '#94a3b8'); 
+                    ctx.beginPath(); for(let i=0; i<12; i++) { let r = i % 2 === 0 ? 32 : 21; let a = (i/12) * Math.PI * 2; ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r); } ctx.closePath(); ctx.fill(); 
+                    
+                    ctx.fillStyle = dashing ? '#111' : (isTagged ? '#86efac' : '#cbd5e1'); 
+                    ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI*2); ctx.fill(); 
+                    
+                    ctx.fillStyle = dashing ? '#000' : '#475569'; 
+                    ctx.fillRect(-5, -5, 10, 10); 
+                    
+                    ctx.strokeStyle = dashing ? '#333' : (isTagged ? '#14532d' : '#ef4444'); 
+                    ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI*2); ctx.stroke(); ctx.restore(); 
+                });
+            }
+                
+            if (!dying) {
+                player.trail.forEach((t, i) => { ctx.globalAlpha = (1 - i/(dashing?15:8)) * 0.5; ctx.fillStyle = t.color; ctx.save(); ctx.translate(t.x + 16, t.y + 16); ctx.rotate(t.a); ctx.fillRect(-14, -14, 28, 28); ctx.restore(); }); ctx.globalAlpha = 1.0;
+                
+                ctx.save(); ctx.translate(player.x + 16, player.y + 16); if(!player.grounded) { player.angle += player.vx * 0.08; ctx.rotate(player.angle); } ctx.translate(-16, -16); 
+                if (dashing) {
+                    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 32, 32);
+                    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(0, 0, 32, 32);
+                } else {
+                    window.drawSkin(ctx, 0, 0, 32, saveData.profile.skin, globalTick); 
+                }
+                ctx.restore();
+            }
+                
+            items.forEach(it => { 
+                ctx.fillStyle = dashing ? '#000' : '#fbbf24'; 
+                const s = 12 + Math.sin(it.pulse) * 4; 
+                ctx.shadowBlur = dashing ? 0 : 10; ctx.shadowColor = '#fbbf24'; ctx.fillRect(it.x-s/2, it.y-s/2, s, s); ctx.shadowBlur = 0; 
+                ctx.fillStyle = dashing ? '#fff' : '#fff'; ctx.fillRect(it.x-2, it.y-2, 4, 4); 
+            });
+            
+            particles.forEach(p => { if(p.type !== 'flash' && p.type !== 'screen_flash') { ctx.globalAlpha = p.life; ctx.fillStyle = dashing ? (p.color === '#fff' ? '#fff' : '#000') : p.color; ctx.fillRect(p.x, p.y, p.size, p.size); } }); ctx.globalAlpha = 1;
+            
+            floatingTexts.forEach(ft => { ctx.globalAlpha = ft.life; ctx.fillStyle = dashing ? '#fff' : ft.color; ctx.shadowColor = '#000'; ctx.shadowBlur = 4; ctx.font = '20px "Press Start 2P"'; ctx.textAlign = 'center'; ctx.fillText(ft.text, ft.x, ft.y); ctx.shadowBlur = 0; }); ctx.globalAlpha = 1;
+            
+            ctx.restore(); // Restore from screen shake
+        }
+
+        // --- INIT ---
+        window.onload = function() {
+            width = window.innerWidth; height = window.innerHeight; canvas.width = width; canvas.height = height; groundY = height - 50;
+            stars.length = 0; for(let i=0; i<50; i++) stars.push({x: Math.random()*width, y: Math.random()*height, size: Math.random()*2+1, color: `rgba(255,255,255,${Math.random()})`, blink: Math.random()*100});
+            window.showMainMenu(); window.loop();
+        }
+        
+        window.addEventListener('resize', () => { width = window.innerWidth; height = window.innerHeight; canvas.width = width; canvas.height = height; groundY = height - 50; });
+        
+        window.addEventListener('keydown', e => { 
+            if(currentState === GAME_STATE.PLAYING || currentState === GAME_STATE.MULTIPLAYER) {
+                if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') window.handleJump();
+                if (e.key === 'Shift') {
+                    // Check if Turbo Dash MP Shop Upgrade is unlocked for faster cooldown
+                    let cooldownTime = (currentState === GAME_STATE.MULTIPLAYER && saveData.mpUnlocks.turboDash) ? 60 : 100;
+
+                    if (dashCooldown <= 0 && !isDashing) {
+                        isDashing = true; dashTimer = 15; dashCooldown = cooldownTime; playSound('jump'); player.vy = 0;
+                        let dir = 1;
+                        if (keys['ArrowLeft'] || keys['KeyA']) dir = -1;
+                        else if (keys['ArrowRight'] || keys['KeyD']) dir = 1;
+                        else dir = player.vx < 0 ? -1 : 1;
+                        player.vx = dir * 25; 
+                    }
+                }
+            }
+            keys[e.code] = true; 
+        });
+        
+        window.addEventListener('keyup', e => keys[e.code] = false);
+    </script>
+</body>
+</html>
+
